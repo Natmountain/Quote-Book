@@ -86,6 +86,18 @@ summary::-webkit-details-marker{display:none}summary::before{content:"＋ "}deta
         <button class="go" id="addQ">Add quote</button>
       </div>
     </div>
+    <details class="imp" style="margin:0 0 12px">
+      <summary>Import quotes from a file</summary>
+      <div class="dbox">
+        <p class="hint">Choose a .txt file or paste text. Each line becomes one quote. Bullets and numbers are removed.</p>
+        <textarea class="field" id="iText" style="margin-top:8px;min-height:90px" placeholder="One quote per line…" aria-label="Quotes to import"></textarea>
+        <div class="row" style="margin-top:8px">
+          <label class="sec sm" style="border-radius:12px;cursor:pointer">Choose file<input id="iFile" type="file" accept=".txt,.md,text/plain" hidden></label>
+          <span class="hint" id="iCnt" style="flex:1"></span>
+          <button class="go sm" id="iGo" disabled>Add all</button>
+        </div>
+      </div>
+    </details>
     <input class="field search" id="q" type="search" placeholder="Search this list…" aria-label="Search quotes">
     <div id="quotes"></div>
     <div id="delList" style="margin-top:18px"></div>
@@ -169,6 +181,29 @@ function quoteEditor(l,q){
   c.onclick=function(){editId=null;renderDetail()};
   row.append(s,c);box.append(t,b,row);return box;
 }
+function parseQuotes(text){
+  var re=/^\s*(?:[-*•–—]+\s*|\d+[.)]\s+)/,out=[],seen={};
+  String(text||'').replace(/\r/g,'').replace(/[•●◦▪‣∙·]/g,'\n').split('\n').forEach(function(line){
+    var t=line.replace(re,'').trim().replace(/\s+/g,' ');
+    if(!t||seen[t])return;seen[t]=1;out.push(t);
+  });
+  return out;
+}
+function updateImportCount(){
+  var n=parseQuotes($('#iText').value).length;
+  $('#iCnt').textContent=n?n+(n===1?' quote found':' quotes found'):'';
+  $('#iGo').disabled=!n;
+}
+function importQuotes(){
+  var l=listById(openId);if(!l)return;
+  var arr=parseQuotes($('#iText').value),added=0,skipped=0;
+  arr.forEach(function(t){
+    if(l.quotes.some(function(x){return x.text===t})){skipped++;return}
+    l.quotes.push({id:uid(),text:t,by:''});added++;
+  });
+  save();$('#iText').value='';updateImportCount();renderDetail();
+  toast('Added '+added+(skipped?' · '+skipped+' already here':''),4000);
+}
 function renderDetail(){
   var l=listById(openId);
   if(!l){openId=null;render();return}
@@ -229,6 +264,15 @@ $('#back').onclick=closeList;
 $('#rnList').onclick=renameList;
 $('#addQ').onclick=addQuote;
 $('#q').addEventListener('input',renderDetail);
+$('#iText').addEventListener('input',updateImportCount);
+$('#iGo').onclick=importQuotes;
+$('#iFile').addEventListener('change',function(e){
+  var f=e.target.files&&e.target.files[0];if(!f)return;
+  var r=new FileReader();
+  r.onload=function(){var t=$('#iText');t.value=(t.value?t.value.replace(/\s+$/,'')+'\n\n':'')+String(r.result||'');updateImportCount()};
+  r.onerror=function(){toast('Couldn’t read that file.')};
+  r.readAsText(f);e.target.value='';
+});
 $('#export').onclick=exportBackup;
 $('#file').addEventListener('change',function(e){
   var f=e.target.files&&e.target.files[0];if(!f)return;
