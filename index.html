@@ -78,7 +78,7 @@ summary::-webkit-details-marker{display:none}summary::before{content:"＋ "}deta
   <!-- inside one list -->
   <section id="detail" hidden>
     <button class="back" id="back">‹ All lists</button>
-    <div class="head"><h2 id="ttl"></h2><button class="sec sm" id="rnList">Rename</button></div>
+    <div class="head"><h2 id="ttl"></h2><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="sec sm" id="lkList">Lock</button><button class="sec sm" id="rnList">Rename</button></div></div>
     <div class="box">
       <textarea class="field" id="qText" placeholder="The quote…" aria-label="Quote text"></textarea>
       <div class="row">
@@ -129,6 +129,28 @@ function toast(m,ms,undo){
   if(undo){var b=mk('button','','Undo');b.onclick=function(){undo();toastEl.classList.remove('on')};toastEl.append(b)}
   toastEl.classList.add('on');clearTimeout(tt);tt=setTimeout(function(){toastEl.classList.remove('on')},ms||2400);
 }
+var unlocked={};
+function bytes(n){var a=new Uint8Array(n);crypto.getRandomValues(a);return a}
+function b64(buf){return btoa(String.fromCharCode.apply(null,new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function unb64(x){x=x.replace(/-/g,'+').replace(/_/g,'/');while(x.length%4)x+='=';var b=atob(x),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a.buffer}
+/* Face ID / Touch ID via the device's passkey system. First use creates a device credential; later uses ask for it. */
+async function faceId(){
+  if(!window.PublicKeyCredential||!navigator.credentials){toast('Face ID lock isn’t supported in this browser.');return false}
+  try{
+    var id=localStorage.getItem('quotebook-cred');
+    if(!id){
+      var c=await navigator.credentials.create({publicKey:{challenge:bytes(32),rp:{name:'Quote Book',id:location.hostname},
+        user:{id:bytes(16),name:'quotebook',displayName:'Quote Book'},
+        pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+        authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});
+      localStorage.setItem('quotebook-cred',b64(c.rawId));
+      return true;
+    }
+    await navigator.credentials.get({publicKey:{challenge:bytes(32),rpId:location.hostname,
+      allowCredentials:[{type:'public-key',id:unb64(id)}],userVerification:'required',timeout:60000}});
+    return true;
+  }catch(e){toast('Face ID was cancelled or failed.');return false}
+}
 function listById(id){return data.lists.filter(function(l){return l.id===id})[0]}
 function clean(s){return String(s||'').trim().replace(/[ \t]+/g,' ')}
 function nameTaken(name,exceptId){return data.lists.some(function(l){return l.id!==exceptId&&l.name.toLowerCase()===name.toLowerCase()})}
@@ -144,17 +166,31 @@ function renderHome(){
   if(!data.lists.length){box.append(mk('div','empty','No lists yet. Create one above, such as “Physics” or “Favourite films”.'));return}
   data.lists.forEach(function(l){
     var b=mk('button','lcard'),n=mk('div','n');
-    n.append(mk('b','',l.name),mk('small','',l.quotes.length+(l.quotes.length===1?' quote':' quotes')));
+    n.append(mk('b','',(l.locked?'🔒 ':'')+l.name),mk('small','',l.locked?'Locked · Face ID':l.quotes.length+(l.quotes.length===1?' quote':' quotes')));
     b.append(n,mk('span','ch','›'));b.onclick=function(){openList(l.id)};box.append(b);
   });
 }
-function openList(id){openId=id;editId=null;$('#q').value='';$('#qText').value='';$('#qBy').value='';render();window.scrollTo(0,0)}
+async function openList(id){
+  var l=listById(id);if(!l)return;
+  if(l.locked&&!unlocked[id]){if(!await faceId())return;unlocked[id]=true}
+  openId=id;editId=null;$('#q').value='';$('#qText').value='';$('#qBy').value='';render();window.scrollTo(0,0);
+}
 function closeList(){openId=null;editId=null;render();window.scrollTo(0,0)}
 function renameList(){
   var l=listById(openId);if(!l)return;
   var n=prompt('Rename list',l.name);if(n===null)return;n=clean(n);if(!n)return;
   if(nameTaken(n,l.id)){toast('You already have a list called “'+n+'”.');return}
   l.name=n;save();renderDetail();
+}
+async function toggleLock(){
+  var l=listById(openId);if(!l)return;
+  if(l.locked){
+    if(!await faceId())return;
+    l.locked=false;delete unlocked[l.id];toast('List unlocked');
+  }else{
+    l.locked=true;delete unlocked[l.id];toast('List locked. Face ID is needed to open it again.',4000);
+  }
+  save();renderDetail();
 }
 function deleteList(){
   var l=listById(openId);if(!l)return;
@@ -207,7 +243,8 @@ function importQuotes(){
 function renderDetail(){
   var l=listById(openId);
   if(!l){openId=null;render();return}
-  $('#ttl').textContent=l.name;
+  $('#ttl').textContent=(l.locked?'🔒 ':'')+l.name;
+  $('#lkList').textContent=l.locked?'Unlock':'Lock';
   var q=clean($('#q').value).toLowerCase(),box=$('#quotes');box.textContent='';
   var shown=l.quotes.filter(function(x){return !q||(x.text+' '+(x.by||'')).toLowerCase().indexOf(q)>-1});
   if(!l.quotes.length)box.append(mk('div','empty','No quotes yet. Type one above and tap Add quote.'));
@@ -262,6 +299,7 @@ $('#addList').onclick=createList;
 $('#newList').addEventListener('keydown',function(e){if(e.key==='Enter')createList()});
 $('#back').onclick=closeList;
 $('#rnList').onclick=renameList;
+$('#lkList').onclick=toggleLock;
 $('#addQ').onclick=addQuote;
 $('#q').addEventListener('input',renderDetail);
 $('#iText').addEventListener('input',updateImportCount);
